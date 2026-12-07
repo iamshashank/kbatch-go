@@ -1,5 +1,8 @@
 # kbatch-go (v2)
 
+[![CI](https://github.com/y-shashank/kbatch-go/actions/workflows/ci.yml/badge.svg)](https://github.com/y-shashank/kbatch-go/actions/workflows/ci.yml)
+[![coverage](.github/badges/coverage.svg)](https://github.com/y-shashank/kbatch-go/actions/workflows/ci.yml)
+
 High-throughput distributed background job, Sidekiq-Enterprise-style workflow batch, and multi-tenant Weighted Fair Queuing (WFQ) engine built on **Apache Kafka** (durable sequential disk backlogs) and **Redis 7+** (bounded dispatch windows, 3-bit-per-job batch completion bitmaps, atomic leases, and rate limiters)—with 100% wire & execution interoperability with [`kbatch-ruby`](../kbatch-ruby).
 
 ---
@@ -453,3 +456,20 @@ func runWorker(ctx context.Context, cl *kbatch.Client) error {
   KBATCH_SYNC_LUA=1 go test ./scripts
   go test -race ./...
   ```
+
+---
+
+## CI & Coverage
+
+GitHub Actions (`.github/workflows/ci.yml`) runs on every push and pull request: `go vet`, then `go test -race` with atomic coverage across all library packages (examples, `cmd` and the Docker-based `integration` suite are excluded). The coverage percentage is shown in the job summary, uploaded as an HTML report artifact, and written to `.github/badges/coverage.svg` (the badge above) on every push to the default branch.
+
+Run the same checks locally:
+
+```bash
+PKGS=$(go list ./... | grep -v '/examples/' | grep -v '/cmd/' | grep -v '/integration' | paste -sd, -)
+go test -race -covermode=atomic -coverpkg="$PKGS" -coverprofile=coverage.out ./...
+go tool cover -func=coverage.out | tail -1     # total %
+go tool cover -html=coverage.out               # browse uncovered lines
+```
+
+**Cross-runtime tests in CI:** the Go <-> real Ruby process tests and the Lua-parity test skip themselves when `kbatch-ruby` is not checked out next to this repo. To run them in CI, add a repository secret `KBATCH_RUBY_REPO_TOKEN` (a fine-grained personal access token with read-only *Contents* access to `y-shashank/kbatch-ruby`); the workflow then clones the sibling repo and sets up Ruby automatically.

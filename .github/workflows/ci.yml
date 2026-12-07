@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test, race detector & coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # only used to refresh the coverage badge on pushes to the default branch
+    env:
+      # Optional: a fine-grained PAT with read access to y-shashank/kbatch-ruby. When set, the
+      # cross-runtime (Go <-> real Ruby process) and Lua parity tests run for real instead of skipping.
+      RUBY_REPO_TOKEN: ${{ secrets.KBATCH_RUBY_REPO_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Check out sibling kbatch-ruby (optional)
+        if: env.RUBY_REPO_TOKEN != ''
+        run: git clone --depth 1 "https://x-access-token:${RUBY_REPO_TOKEN}@github.com/y-shashank/kbatch-ruby.git" ../kbatch-ruby
+
+      - name: Set up Ruby for cross-runtime tests (optional)
+        if: env.RUBY_REPO_TOKEN != ''
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+          working-directory: ../kbatch-ruby
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: Unit + e2e tests (race detector) with coverage
+        run: |
+          PKGS=$(go list ./... | grep -v '/examples/' | grep -v '/cmd/' | grep -v '/integration' | paste -sd, -)
+          go test -race -count=1 -timeout 20m -covermode=atomic -coverpkg="$PKGS" -coverprofile=coverage.out ./...
+
+      - name: Compute coverage
+        id: cov
+        run: |
+          total=$(go tool cover -func=coverage.out | awk '/^total:/ { gsub("%","",$3); print $3 }')
+          echo "total=${total}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Go test coverage: **${total}%**"
+            echo
+            echo '<details><summary>Per-function coverage</summary>'
+            echo
+            echo '```'
+            go tool cover -func=coverage.out
+            echo '```'
+            echo '</details>'
+          } >> "$GITHUB_STEP_SUMMARY"
+          go tool cover -html=coverage.out -o coverage.html
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: |
+            coverage.out
+            coverage.html
+
+      - name: Refresh coverage badge
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')
+        continue-on-error: true # e.g. protected branch: tests still gate the build
+        run: |
+          .github/scripts/coverage-badge.sh "${{ steps.cov.outputs.total }}" .github/badges/coverage.svg
+          if ! git diff --quiet -- .github/badges/coverage.svg; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add .github/badges/coverage.svg
+            git commit -m "chore(ci): update coverage badge to ${{ steps.cov.outputs.total }}% [skip ci]"
+            git push
+          fi
