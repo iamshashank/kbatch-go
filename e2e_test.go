@@ -975,3 +975,50 @@ func jsonNumber(n int) string {
 	return string(b)
 }
 
+
+func TestClientCronManagementAPI(t *testing.T) {
+	ts := newTestStack(t, 100)
+	ctx := context.Background()
+
+	if err := ts.client.UpsertCron(ctx, kbatch.CronOptions{Name: "bad", Cron: "not a cron", JobType: "x"}); err == nil {
+		t.Fatalf("expected invalid cron expression to be rejected")
+	}
+	if err := ts.client.UpsertCron(ctx, kbatch.CronOptions{Name: "bad", Cron: "@hourly", JobType: "x", Timezone: "Mars/Base"}); err == nil {
+		t.Fatalf("expected invalid timezone to be rejected")
+	}
+	if err := ts.client.UpsertCron(ctx, kbatch.CronOptions{Name: "bad", Cron: "@hourly", JobType: "x", MisfirePolicy: "nope"}); err == nil {
+		t.Fatalf("expected invalid misfire policy to be rejected")
+	}
+
+	if err := ts.client.UpsertCron(ctx, kbatch.CronOptions{
+		Name: "nightly export", Cron: "0 2 * * *", Timezone: "America/New_York",
+		JobType: "segment.export", Args: map[string]interface{}{"segment_id": 42}, TenantID: "acme",
+	}); err != nil {
+		t.Fatalf("upsert: %v", err)
+	}
+	list, err := ts.client.ListCrons(ctx)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("list: %v %v", list, err)
+	}
+	if list[0].Name != "nightly_export" || !list[0].Enabled || list[0].MisfirePolicy != "fire_once" || list[0].Timezone != "America/New_York" {
+		t.Fatalf("unexpected entry: %+v", list[0])
+	}
+	if ok, _ := ts.client.DisableCron(ctx, "nightly export"); !ok {
+		t.Fatalf("disable should find cron")
+	}
+	if l, _ := ts.client.ListCrons(ctx); l[0].Enabled {
+		t.Fatalf("expected disabled")
+	}
+	if ok, _ := ts.client.EnableCron(ctx, "nightly export"); !ok {
+		t.Fatalf("enable should find cron")
+	}
+	if ok, _ := ts.client.DisableCron(ctx, "missing"); ok {
+		t.Fatalf("disable of missing cron must report false")
+	}
+	if ok, err := ts.client.DeleteCron(ctx, "nightly export"); !ok || err != nil {
+		t.Fatalf("delete: %v %v", ok, err)
+	}
+	if l, _ := ts.client.ListCrons(ctx); len(l) != 0 {
+		t.Fatalf("expected empty after delete")
+	}
+}

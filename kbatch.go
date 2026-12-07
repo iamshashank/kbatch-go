@@ -26,6 +26,8 @@ type (
 	Batch         = client.Batch
 	BatchOptions  = client.BatchOptions
 	CallbackSpec  = protocol.CallbackSpec
+	CronOptions   = client.CronOptions
+	CronEntry     = client.CronEntry
 	JobInput      = client.JobInput
 	JobOption     = client.JobOption
 	EnqueueResult = client.EnqueueResult
@@ -44,12 +46,12 @@ var (
 	Permanent        = worker.Permanent
 	RetryAfter       = worker.RetryAfter
 
-	WithJobID       = client.WithJobID
-	WithRuntime     = client.WithRuntime
-	WithQueue       = client.WithQueue
-	WithPriority    = client.WithPriority
-	WithFairness    = client.WithFairness
-	WithTenant      = client.WithTenant
+	WithJobID              = client.WithJobID
+	WithRuntime            = client.WithRuntime
+	WithQueue              = client.WithQueue
+	WithPriority           = client.WithPriority
+	WithFairness           = client.WithFairness
+	WithTenant             = client.WithTenant
 	WithMaxAttempts        = client.WithMaxAttempts
 	WithUniq               = client.WithUniq
 	WithUniqWhileExecuting = client.WithUniqWhileExecuting
