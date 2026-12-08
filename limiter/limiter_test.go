@@ -189,3 +189,54 @@ func TestWindowUsesBoundedO1HashMemoryAndMigratesLegacyZSet(t *testing.T) {
 	}
 }
 
+func TestNewFromURLAndNewFromEnvIsolation(t *testing.T) {
+	mrCore := miniredis.RunT(t)
+	mrRL := miniredis.RunT(t)
+
+	coreRdb := redis.NewClient(&redis.Options{Addr: mrCore.Addr()})
+	defer coreRdb.Close()
+	rlRdb := redis.NewClient(&redis.Options{Addr: mrRL.Addr()})
+	defer rlRdb.Close()
+
+	ctx := context.Background()
+
+	// 1. Unset env falls back to coreRdb without opening a new client.
+	t.Setenv(EnvRedisURL, "")
+	mFallback, err := NewFromEnv(coreRdb)
+	if err != nil {
+		t.Fatalf("NewFromEnv fallback: %v", err)
+	}
+	defer mFallback.Close()
+	if mFallback.Redis() != coreRdb {
+		t.Fatalf("expected fallback manager to reuse coreRdb")
+	}
+
+	// 2. Setting KBATCH_RATE_LIMIT_REDIS_URL isolates all kb:rl:* keys to the dedicated Redis.
+	t.Setenv(EnvRedisURL, "redis://"+mrRL.Addr())
+	mDedicated, err := NewFromEnv(coreRdb)
+	if err != nil {
+		t.Fatalf("NewFromEnv dedicated: %v", err)
+	}
+	defer mDedicated.Close()
+
+	if err := mDedicated.Window("split-win", 10, time.Minute).Within(ctx, func(context.Context) error { return nil }); err != nil {
+		t.Fatalf("dedicated window acquire: %v", err)
+	}
+	if exists, _ := rlRdb.Exists(ctx, "kb:rl:split-win").Result(); exists != 1 {
+		t.Fatalf("expected kb:rl:split-win on dedicated rate-limit Redis")
+	}
+	if exists, _ := coreRdb.Exists(ctx, "kb:rl:split-win").Result(); exists != 0 {
+		t.Fatalf("expected core Redis to remain completely untouched by rate limiters")
+	}
+
+	// 3. Comma-separated seed list creates a *redis.ClusterClient for Redis Cluster sharding.
+	mCluster, err := NewFromURL("redis://127.0.0.1:7001,redis://127.0.0.1:7002")
+	if err != nil {
+		t.Fatalf("NewFromURL cluster: %v", err)
+	}
+	defer mCluster.Close()
+	if _, ok := mCluster.Redis().(*redis.ClusterClient); !ok {
+		t.Fatalf("expected *redis.ClusterClient for comma-separated URLs, got %T", mCluster.Redis())
+	}
+}
+

@@ -40,11 +40,59 @@ local latencyBuckets = {10, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000, 6
 local MAX_STATS_FIELDS = 2000
 local MAX_PERF_FIELDS = 500
 
-local function safeIncr(hkey, field, fallbackField, delta, maxFields)
-  if redis.call('HEXISTS', hkey, field) == 1 or redis.call('HLEN', hkey) < maxFields then
-    redis.call('HINCRBY', hkey, field, delta)
+-- Batch-local metric accumulators: collapse up to 32 jobs' counter increments into a handful of
+-- HINCRBY calls at the end of the script instead of ~400 Lua-to-C hops per batch.
+local perfCore = {}
+local statsCore = {}
+local perfSafe = {}
+local perfSafeFB = {}
+local statsSafe = {}
+local statsSafeFB = {}
+local tgSafe = {}
+local tgSafeFB = {}
+local dirtyPerf = false
+local dirtyTG = false
+
+local function addCore(tbl, field, delta)
+  tbl[field] = (tbl[field] or 0) + delta
+end
+
+local function addSafe(tbl, fbTbl, field, fallbackField, delta)
+  local prev = tbl[field]
+  if prev then
+    tbl[field] = prev + delta
   else
-    redis.call('HINCRBY', hkey, fallbackField, delta)
+    tbl[field] = delta
+    fbTbl[field] = fallbackField
+  end
+end
+
+local function flushCore(hkey, tbl)
+  for field, delta in pairs(tbl) do
+    if delta ~= 0 then
+      redis.call('HINCRBY', hkey, field, delta)
+    end
+  end
+end
+
+local function flushSafe(hkey, tbl, fbTbl, maxFields)
+  local curLen = nil
+  for field, delta in pairs(tbl) do
+    if delta ~= 0 then
+      if redis.call('HEXISTS', hkey, field) == 1 then
+        redis.call('HINCRBY', hkey, field, delta)
+      else
+        if curLen == nil then
+          curLen = redis.call('HLEN', hkey)
+        end
+        if curLen < maxFields then
+          redis.call('HINCRBY', hkey, field, delta)
+          curLen = curLen + 1
+        else
+          redis.call('HINCRBY', hkey, fbTbl[field], delta)
+        end
+      end
+    end
   end
 end
 
@@ -114,16 +162,17 @@ local function applyBatchBit(bid, seq, status)
 
   if not changed then return end
 
-  local lockedAt = redis.call('HGET', bkey, 'locked_at_ms') or ''
+  local bMeta = redis.call('HMGET', bkey, 'locked_at_ms', 'total_jobs', 'touched_count', 'completed_count', 'failed_count')
+  local lockedAt = bMeta[1] or ''
   if lockedAt == '' then
     redis.call('EXPIRE', bkey, effTTL)
     return
   end
 
-  local total = tonumber(redis.call('HGET', bkey, 'total_jobs') or '0')
-  local touched = tonumber(redis.call('HGET', bkey, 'touched_count') or '0')
-  local completed = tonumber(redis.call('HGET', bkey, 'completed_count') or '0')
-  local failed = tonumber(redis.call('HGET', bkey, 'failed_count') or '0')
+  local total = tonumber(bMeta[2] or '0')
+  local touched = tonumber(bMeta[3] or '0')
+  local completed = tonumber(bMeta[4] or '0')
+  local failed = tonumber(bMeta[5] or '0')
 
   if touched >= total then
     local onComp = redis.call('HGET', bkey, 'on_complete_env') or ''
@@ -211,10 +260,10 @@ while i <= #ARGV do
   local fbSeq = tonumber(ARGV[i + 7]) or 0
 
   if status == 'expired_ext' then
-    redis.call('HINCRBY', perfKey, 'expired', 1)
-    redis.call('HINCRBY', perfKey, 'expired_ext', 1)
-    redis.call('HINCRBY', statsKey, 'expired', 1)
-    redis.call('EXPIRE', perfKey, 172800)
+    addCore(perfCore, 'expired', 1)
+    addCore(perfCore, 'expired_ext', 1)
+    addCore(statsCore, 'expired', 1)
+    dirtyPerf = true
     releaseUniq(uniqArg, jid, false)
     applyBatchBit(fbBid, fbSeq, 'ok')
     acked = acked + 1
@@ -222,16 +271,17 @@ while i <= #ARGV do
     if outboxData ~= '' then
       redis.call('RPUSH', dltOutbox, outboxData)
     end
-    redis.call('HINCRBY', perfKey, 'dlt', 1)
-    redis.call('HINCRBY', perfKey, 'dlt_ext', 1)
-    redis.call('HINCRBY', statsKey, 'dlt', 1)
-    redis.call('EXPIRE', perfKey, 172800)
+    addCore(perfCore, 'dlt', 1)
+    addCore(perfCore, 'dlt_ext', 1)
+    addCore(statsCore, 'dlt', 1)
+    dirtyPerf = true
     releaseUniq(uniqArg, jid, false)
     applyBatchBit(fbBid, fbSeq, 'dlt')
     acked = acked + 1
   else
     local infKey = 'kb:inflight:' .. jid
-    local curFence = redis.call('HGET', infKey, 'fence')
+    local inf = redis.call('HMGET', infKey, 'fence', 'lane', 'tnt', 'rt', 'q', 'type', 'bid', 'bseq')
+    local curFence = inf[1]
     local fenceMatch = (curFence == fence)
 
     local bid = fbBid
@@ -243,13 +293,13 @@ while i <= #ARGV do
     local jt = ''
 
     if curFence then
-      lane = redis.call('HGET', infKey, 'lane') or ''
-      tnt = redis.call('HGET', infKey, 'tnt') or ''
-      rt = redis.call('HGET', infKey, 'rt') or 'go'
-      q = redis.call('HGET', infKey, 'q') or ''
-      jt = redis.call('HGET', infKey, 'type') or ''
-      if bid == '' then bid = redis.call('HGET', infKey, 'bid') or '' end
-      if bseq == 0 then bseq = tonumber(redis.call('HGET', infKey, 'bseq') or '0') or 0 end
+      lane = inf[2] or ''
+      tnt = inf[3] or ''
+      rt = inf[4] or 'go'
+      q = inf[5] or ''
+      jt = inf[6] or ''
+      if bid == '' then bid = inf[7] or '' end
+      if bseq == 0 then bseq = tonumber(inf[8] or '0') or 0 end
     end
 
     if fenceMatch then
@@ -281,37 +331,37 @@ while i <= #ARGV do
       end
 
       if tnt ~= '' then
-        safeIncr(tgKey, tnt .. ':tot', '_other:tot', 1, MAX_PERF_FIELDS)
+        addSafe(tgSafe, tgSafeFB, tnt .. ':tot', '_other:tot', 1)
         if status ~= 'ok' and status ~= 'expired' and status ~= 'resched' then
-          safeIncr(tgKey, tnt .. ':err', '_other:err', 1, MAX_PERF_FIELDS)
+          addSafe(tgSafe, tgSafeFB, tnt .. ':err', '_other:err', 1)
         end
-        redis.call('EXPIRE', tgKey, 600)
+        dirtyTG = true
       end
 
       local ran = (status ~= 'expired')
-      redis.call('HINCRBY', perfKey, status, 1)
-      redis.call('HINCRBY', statsKey, status, 1)
+      local dFloor = math.floor(durMS)
+      addCore(perfCore, status, 1)
+      addCore(statsCore, status, 1)
       if ran then
-        redis.call('HINCRBY', perfKey, 'dur_ms_sum', math.floor(durMS))
-        redis.call('HINCRBY', perfKey, latencyField(durMS), 1)
+        addCore(perfCore, 'dur_ms_sum', dFloor)
+        addCore(perfCore, latencyField(durMS), 1)
       end
       if q ~= '' then
-        safeIncr(perfKey, 'q:' .. q .. ':' .. status, 'q:_other:' .. status, 1, MAX_PERF_FIELDS)
-        safeIncr(statsKey, 'q:' .. q .. ':' .. status, 'q:_other:' .. status, 1, MAX_STATS_FIELDS)
+        addSafe(perfSafe, perfSafeFB, 'q:' .. q .. ':' .. status, 'q:_other:' .. status, 1)
+        addSafe(statsSafe, statsSafeFB, 'q:' .. q .. ':' .. status, 'q:_other:' .. status, 1)
         if ran then
-          local dFloor = math.floor(durMS)
-          safeIncr(perfKey, 'q:' .. q .. ':dur', 'q:_other:dur', dFloor, MAX_PERF_FIELDS)
-          safeIncr(statsKey, 'q:' .. q .. ':dur', 'q:_other:dur', dFloor, MAX_STATS_FIELDS)
+          addSafe(perfSafe, perfSafeFB, 'q:' .. q .. ':dur', 'q:_other:dur', dFloor)
+          addSafe(statsSafe, statsSafeFB, 'q:' .. q .. ':dur', 'q:_other:dur', dFloor)
         end
       end
       if jt ~= '' then
-        safeIncr(perfKey, 't:' .. jt .. ':' .. status, 't:_other:' .. status, 1, MAX_PERF_FIELDS)
-        safeIncr(statsKey, 't:' .. jt .. ':' .. status, 't:_other:' .. status, 1, MAX_STATS_FIELDS)
+        addSafe(perfSafe, perfSafeFB, 't:' .. jt .. ':' .. status, 't:_other:' .. status, 1)
+        addSafe(statsSafe, statsSafeFB, 't:' .. jt .. ':' .. status, 't:_other:' .. status, 1)
         if ran then
-          safeIncr(perfKey, 't:' .. jt .. ':dur', 't:_other:dur', math.floor(durMS), MAX_PERF_FIELDS)
+          addSafe(perfSafe, perfSafeFB, 't:' .. jt .. ':dur', 't:_other:dur', dFloor)
         end
       end
-      redis.call('EXPIRE', perfKey, 172800)
+      dirtyPerf = true
 
       if (status == 'retry' or status == 'resched') and outboxData ~= '' then
         redis.call('RPUSH', delayOutbox, outboxData)
@@ -334,6 +384,19 @@ while i <= #ARGV do
   end
 
   i = i + 8
+end
+
+-- Flush rolled-up batch counters once per ack_batch invocation.
+flushCore(perfKey, perfCore)
+flushCore(statsKey, statsCore)
+flushSafe(perfKey, perfSafe, perfSafeFB, MAX_PERF_FIELDS)
+flushSafe(statsKey, statsSafe, statsSafeFB, MAX_STATS_FIELDS)
+if dirtyPerf then
+  redis.call('EXPIRE', perfKey, 172800)
+end
+if dirtyTG then
+  flushSafe(tgKey, tgSafe, tgSafeFB, MAX_PERF_FIELDS)
+  redis.call('EXPIRE', tgKey, 600)
 end
 
 return acked

@@ -15,16 +15,21 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
+	"github.com/y-shashank/kbatch-go/protocol"
 	"github.com/y-shashank/kbatch-go/scripts"
 	"github.com/y-shashank/kbatch-go/worker"
 )
 
-const keyPrefix = "kb:rl:"
+const (
+	keyPrefix   = "kb:rl:"
+	EnvRedisURL = protocol.EnvRateLimitRedisURL
+)
 
 var script = redis.NewScript(scripts.Source("rate_limit"))
 
@@ -36,11 +41,52 @@ const (
 	kindBucket     kind = "bucket"
 )
 
-// Manager creates limiters bound to one Redis.
-type Manager struct{ rdb redis.UniversalClient }
+// Manager creates limiters bound to one Redis (single-node or Redis Cluster).
+type Manager struct {
+	rdb       redis.UniversalClient
+	ownsRedis bool
+}
 
-// New returns a Manager.
+// New returns a Manager backed by rdb (single-node or Redis Cluster).
 func New(rdb redis.UniversalClient) *Manager { return &Manager{rdb: rdb} }
+
+// NewFromURL dials a dedicated Redis or Redis Cluster (comma-separated URLs/addrs) for rate limiters.
+// Call Close() when done to release connections.
+func NewFromURL(rawURL string) (*Manager, error) {
+	rdb, err := protocol.DialRedisUniversal(rawURL)
+	if err != nil {
+		return nil, err
+	}
+	return &Manager{rdb: rdb, ownsRedis: true}, nil
+}
+
+// NewFromEnv returns a Manager backed by $KBATCH_RATE_LIMIT_REDIS_URL when set (supporting both
+// single-node URLs and comma-separated Redis Cluster seeds), otherwise falls back to fallback
+// (or $KBATCH_REDIS_URL / localhost:6379 if fallback is nil).
+func NewFromEnv(fallback redis.UniversalClient) (*Manager, error) {
+	if u := strings.TrimSpace(os.Getenv(EnvRedisURL)); u != "" {
+		return NewFromURL(u)
+	}
+	if fallback != nil {
+		return New(fallback), nil
+	}
+	u := strings.TrimSpace(os.Getenv("KBATCH_REDIS_URL"))
+	if u == "" {
+		u = "redis://localhost:6379/0"
+	}
+	return NewFromURL(u)
+}
+
+// Redis returns the underlying Redis client used by this Manager.
+func (m *Manager) Redis() redis.UniversalClient { return m.rdb }
+
+// Close closes the underlying Redis client if this Manager created it (via NewFromURL / NewFromEnv).
+func (m *Manager) Close() error {
+	if m.ownsRedis && m.rdb != nil {
+		return m.rdb.Close()
+	}
+	return nil
+}
 
 // Limiter is one named limit. It is safe for concurrent use and cheap to create.
 type Limiter struct {

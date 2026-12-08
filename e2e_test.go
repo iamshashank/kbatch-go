@@ -1022,3 +1022,47 @@ func TestClientCronManagementAPI(t *testing.T) {
 		t.Fatalf("expected empty after delete")
 	}
 }
+
+func TestClientDedicatedRateLimitRedisURL(t *testing.T) {
+	mrCore := miniredis.RunT(t)
+	mrRL := miniredis.RunT(t)
+	mb := kafkabus.NewMemoryBus(1)
+	ctx := context.Background()
+
+	// Without RateLimitRedisURL, RateLimitRedis() reuses core Redis().
+	clShared, err := kbatch.NewClient(ctx, kbatch.ClientConfig{
+		RedisURL: "redis://" + mrCore.Addr(),
+		Producer: mb,
+	})
+	if err != nil {
+		t.Fatalf("NewClient shared: %v", err)
+	}
+	defer clShared.Close()
+	if clShared.RateLimitRedis() != clShared.Redis() {
+		t.Fatalf("expected RateLimitRedis() to alias Redis() when RateLimitRedisURL is empty")
+	}
+
+	// With RateLimitRedisURL, RateLimitRedis() points to the dedicated Redis instance.
+	clSplit, err := kbatch.NewClient(ctx, kbatch.ClientConfig{
+		RedisURL:          "redis://" + mrCore.Addr(),
+		RateLimitRedisURL: "redis://" + mrRL.Addr(),
+		Producer:          mb,
+	})
+	if err != nil {
+		t.Fatalf("NewClient split: %v", err)
+	}
+	defer clSplit.Close()
+	if clSplit.RateLimitRedis() == clSplit.Redis() {
+		t.Fatalf("expected RateLimitRedis() to be distinct from Redis() when RateLimitRedisURL is set")
+	}
+	rl := kbatch.NewLimiter(clSplit.RateLimitRedis())
+	if err := rl.Bucket("isolated-bkt", 5, time.Minute).Within(ctx, func(context.Context) error { return nil }); err != nil {
+		t.Fatalf("isolated limiter failed: %v", err)
+	}
+	if len(mrRL.Keys()) == 0 {
+		t.Fatalf("expected rate-limiter key in dedicated Redis")
+	}
+	if len(mrCore.Keys()) != 0 {
+		t.Fatalf("expected zero rate-limiter keys in core Redis, got %v", mrCore.Keys())
+	}
+}

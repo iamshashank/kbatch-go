@@ -5,6 +5,7 @@ import (
 	"context"
 
 	"github.com/y-shashank/kbatch-go/client"
+	"github.com/y-shashank/kbatch-go/limiter"
 	"github.com/y-shashank/kbatch-go/protocol"
 	"github.com/y-shashank/kbatch-go/telemetry"
 	"github.com/y-shashank/kbatch-go/worker"
@@ -34,14 +35,19 @@ type (
 	Mux           = worker.Mux
 	WorkerEngine  = worker.Engine
 	WorkerConfig  = worker.Config
-	HandlerOption = worker.HandlerOption
-	Recorder      = telemetry.Recorder
+	HandlerOption  = worker.HandlerOption
+	Recorder       = telemetry.Recorder
+	Limiter        = limiter.Limiter
+	LimiterManager = limiter.Manager
 )
 
 var (
-	NewClientFromEnv = client.NewFromEnv
-	NewClient        = client.New
-	NewMux           = worker.NewMux
+	NewClientFromEnv  = client.NewFromEnv
+	NewClient         = client.New
+	NewLimiter        = limiter.New
+	NewLimiterFromURL = limiter.NewFromURL
+	NewLimiterFromEnv = limiter.NewFromEnv
+	NewMux            = worker.NewMux
 	NewWorker        = worker.NewEngine
 	Permanent        = worker.Permanent
 	RetryAfter       = worker.RetryAfter

@@ -43,9 +43,13 @@ type Config struct {
 	Brokers   []string
 	RedisURL  string
 	Redis     redis.UniversalClient
-	Producer  kafkabus.Producer
-	Telemetry *telemetry.Recorder
-	Watcher   *runtimecfg.Watcher
+	// RateLimitRedisURL optionally points distributed rate limiters at a dedicated Redis or
+	// comma-separated Redis Cluster (default: $KBATCH_RATE_LIMIT_REDIS_URL; empty reuses Redis).
+	RateLimitRedisURL string
+	RateLimitRedis    redis.UniversalClient
+	Producer          kafkabus.Producer
+	Telemetry         *telemetry.Recorder
+	Watcher           *runtimecfg.Watcher
 	// Keyring encrypts job args for handlers marked Encrypted (default: $KBATCH_ENCRYPTION_KEYS).
 	Keyring *argcrypt.Keyring
 	// DisableSpill makes a failed Kafka produce return an error instead of spilling the job to the
@@ -60,10 +64,12 @@ type Config struct {
 
 // Client is the stateless Producer & Batch handle for Go applications.
 type Client struct {
-	rdb       redis.UniversalClient
-	ownsRedis bool
-	prod      kafkabus.Producer
-	ownsProd  bool
+	rdb         redis.UniversalClient
+	ownsRedis   bool
+	rlRdb       redis.UniversalClient
+	ownsRLRedis bool
+	prod        kafkabus.Producer
+	ownsProd    bool
 	store     *store.Store
 	uniq      *protocol.UniqLocker
 	watcher   *runtimecfg.Watcher
@@ -106,8 +112,9 @@ func NewFromEnv(ctx context.Context) (*Client, error) {
 		redisURL = "redis://localhost:6379/0"
 	}
 	return New(ctx, Config{
-		Brokers:  brokers,
-		RedisURL: redisURL,
+		Brokers:           brokers,
+		RedisURL:          redisURL,
+		RateLimitRedisURL: strings.TrimSpace(os.Getenv(protocol.EnvRateLimitRedisURL)),
 	})
 }
 
@@ -132,11 +139,32 @@ func New(ctx context.Context, cfg Config) (*Client, error) {
 		ownsRedis = true
 	}
 
+	rlRdb := cfg.RateLimitRedis
+	ownsRLRedis := false
+	if rlRdb == nil {
+		if u := strings.TrimSpace(cfg.RateLimitRedisURL); u != "" {
+			var rerr error
+			rlRdb, rerr = protocol.DialRedisUniversal(u)
+			if rerr != nil {
+				if ownsRedis {
+					_ = rdb.Close()
+				}
+				return nil, rerr
+			}
+			ownsRLRedis = true
+		} else {
+			rlRdb = rdb
+		}
+	}
+
 	prod := cfg.Producer
 	ownsProd := false
 	if prod == nil {
 		fb, err := kafkabus.NewFranzBus(cfg.Brokers)
 		if err != nil {
+			if ownsRLRedis {
+				_ = rlRdb.Close()
+			}
 			if ownsRedis {
 				_ = rdb.Close()
 			}
@@ -173,23 +201,26 @@ func New(ctx context.Context, cfg Config) (*Client, error) {
 		noSpill:      cfg.DisableSpill,
 		maxSpillSize: cfg.MaxSpillSize,
 		middleware:   append([]ClientMiddleware(nil), cfg.Middleware...),
-		rdb:        rdb,
-		ownsRedis:  ownsRedis,
-		prod:       prod,
-		ownsProd:   ownsProd,
-		store:      store.New(rdb, rec),
-		uniq:       ul,
-		watcher:    watcher,
-		ownsWatch:  ownsWatch,
-		rec:        rec,
+		rdb:         rdb,
+		ownsRedis:   ownsRedis,
+		rlRdb:       rlRdb,
+		ownsRLRedis: ownsRLRedis,
+		prod:        prod,
+		ownsProd:    ownsProd,
+		store:       store.New(rdb, rec),
+		uniq:        ul,
+		watcher:     watcher,
+		ownsWatch:   ownsWatch,
+		rec:         rec,
 	}, nil
 }
 
-func (c *Client) Redis() redis.UniversalClient   { return c.rdb }
-func (c *Client) Store() *store.Store            { return c.store }
-func (c *Client) Watcher() *runtimecfg.Watcher   { return c.watcher }
-func (c *Client) Telemetry() *telemetry.Recorder { return c.rec }
-func (c *Client) Producer() kafkabus.Producer    { return c.prod }
+func (c *Client) Redis() redis.UniversalClient          { return c.rdb }
+func (c *Client) RateLimitRedis() redis.UniversalClient { return c.rlRdb }
+func (c *Client) Store() *store.Store                   { return c.store }
+func (c *Client) Watcher() *runtimecfg.Watcher          { return c.watcher }
+func (c *Client) Telemetry() *telemetry.Recorder        { return c.rec }
+func (c *Client) Producer() kafkabus.Producer           { return c.prod }
 
 func (c *Client) Close() error {
 	if c.ownsWatch && c.watcher != nil {
@@ -198,10 +229,16 @@ func (c *Client) Close() error {
 	if c.ownsProd && c.prod != nil {
 		c.prod.Close()
 	}
-	if c.ownsRedis && c.rdb != nil {
-		return c.rdb.Close()
+	var firstErr error
+	if c.ownsRLRedis && c.rlRdb != nil {
+		firstErr = c.rlRdb.Close()
 	}
-	return nil
+	if c.ownsRedis && c.rdb != nil {
+		if err := c.rdb.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
 }
 
 // JobOption customizes an individual enqueued or batch-pushed job.
