@@ -78,6 +78,10 @@ func main() {
 	if v, perr := strconv.Atoi(os.Getenv("KBATCH_TOPIC_REPLICATION")); perr == nil && v > 0 {
 		replication = int16(v)
 	}
+	fairPartitions := control.DefaultFairPartitions
+	if v, perr := strconv.Atoi(os.Getenv("KBATCH_FAIR_PARTITIONS")); perr == nil && v > 0 {
+		fairPartitions = int32(v)
+	}
 
 	daemon, err := control.NewDaemon(control.Config{
 		PodID:                os.Getenv("KBATCH_POD_ID"),
@@ -85,6 +89,7 @@ func main() {
 		Redis:                rdb,
 		Rec:                  rec,
 		TopicReplication:     replication,
+		FairPartitions:       fairPartitions,
 		DisableTopicGuard:    os.Getenv("KBATCH_TOPIC_GUARD") == "0",
 		ReclaimInterval:      envDuration("KBATCH_RECLAIM_INTERVAL"),
 		MaintenanceInterval:  envDuration("KBATCH_MAINTENANCE_INTERVAL"),

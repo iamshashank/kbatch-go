@@ -33,6 +33,9 @@ type Config struct {
 	// HeartbeatTTL bounds how long a crashed pod's in-progress outbox items wait before a peer
 	// recovers them. Default 30s.
 	HeartbeatTTL time.Duration
+	// FairPartitions sets the partition count for kbatch.fair.time and kbatch.fair.throughput
+	// on initial topic creation (default 128, configurable via KBATCH_FAIR_PARTITIONS).
+	FairPartitions int32
 
 	// TopicReplication is used when auto-creating system topics; <= 0 means the broker default.
 	TopicReplication int16
@@ -100,15 +103,27 @@ func NewDaemon(cfg Config) (*Daemon, error) {
 
 func (d *Daemon) PodID() string { return d.cfg.PodID }
 
-// SystemTopics returns the topics the Control Plane provisions on boot.
+// DefaultFairPartitions is the default partition count for kbatch.fair.time and
+// kbatch.fair.throughput, providing up to 128 head-of-line-isolated parallel tenant lanes.
+const DefaultFairPartitions int32 = 128
+
+// SystemTopics returns the topics the Control Plane provisions on boot with default 128 fair partitions.
 func SystemTopics(replication int16) []kafkabus.TopicSpec {
+	return SystemTopicsWithFairPartitions(replication, DefaultFairPartitions)
+}
+
+// SystemTopicsWithFairPartitions returns the topics provisioned on boot with a custom fair partition count.
+func SystemTopicsWithFairPartitions(replication int16, fairPartitions int32) []kafkabus.TopicSpec {
+	if fairPartitions <= 0 {
+		fairPartitions = DefaultFairPartitions
+	}
 	str := func(s string) *string { return &s }
 	days := func(n int) *string { return str(strconv.FormatInt(int64(n)*24*3600*1000, 10)) }
 	specs := []kafkabus.TopicSpec{
 		// Backlog topics must retain longer than the deepest expected backlog.
 		{Name: protocol.JobsTopic(protocol.DefaultQueue), Partitions: 8, ReplicationFactor: replication, Configs: map[string]*string{"retention.ms": days(14)}},
-		{Name: protocol.TopicFairTime, Partitions: 16, ReplicationFactor: replication, Configs: map[string]*string{"retention.ms": days(14)}},
-		{Name: protocol.TopicFairThroughput, Partitions: 16, ReplicationFactor: replication, Configs: map[string]*string{"retention.ms": days(14)}},
+		{Name: protocol.TopicFairTime, Partitions: fairPartitions, ReplicationFactor: replication, Configs: map[string]*string{"retention.ms": days(14)}},
+		{Name: protocol.TopicFairThroughput, Partitions: fairPartitions, ReplicationFactor: replication, Configs: map[string]*string{"retention.ms": days(14)}},
 		// Must exceed the 14d schedule horizon plus the 24h max retry backoff.
 		{Name: protocol.TopicDelayed, Partitions: 8, ReplicationFactor: replication, Configs: map[string]*string{"retention.ms": days(30)}},
 		{Name: protocol.TopicDeadLetter, Partitions: 4, ReplicationFactor: replication, Configs: map[string]*string{"retention.ms": days(30)}},
@@ -136,7 +151,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	d.watcher.Start(ctx)
 	defer d.watcher.Stop()
 
-	if err := d.bus.EnsureTopics(ctx, SystemTopics(d.cfg.TopicReplication)); err != nil {
+	if err := d.bus.EnsureTopics(ctx, SystemTopicsWithFairPartitions(d.cfg.TopicReplication, d.cfg.FairPartitions)); err != nil {
 		d.loopErr(ctx, "ensure_topics", err)
 	}
 	d.writeHeartbeat(ctx)

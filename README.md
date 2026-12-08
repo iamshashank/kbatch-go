@@ -38,6 +38,7 @@ High-throughput distributed background job, Sidekiq-Enterprise-style workflow ba
 | `KBATCH_ENCRYPTION_KEYS` | No | *(disabled)* | Comma-separated `id:base64_32byte_key` for AES-256-GCM arg encryption (first key encrypts, all decrypt) |
 | `KBATCH_METRICS_ADDR` | No | `:9464` | Prometheus `/metrics` listen address for `kbatch control` |
 | `KBATCH_TOPIC_REPLICATION` | No | `1` | Replication factor for auto-created `kbatch.*` Kafka topics |
+| `KBATCH_FAIR_PARTITIONS` | No | `128` | Partition count for `kbatch.fair.time` & `kbatch.fair.throughput` on initial creation (**caps head-of-line-isolated parallel fair tenants at 128** by default) |
 
 ### 1. Run the Control Plane Daemon (2+ Pods Recommended for HA)
 ```bash
