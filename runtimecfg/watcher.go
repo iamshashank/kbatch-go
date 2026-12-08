@@ -24,6 +24,7 @@ type Watcher struct {
 	tenantWeights map[string]float64
 	weightSum     float64
 	cancelled     map[string]int64
+	cluster       map[string]string
 
 	stopOnce sync.Once
 	stopCh   chan struct{}
@@ -42,6 +43,7 @@ func NewWatcher(rdb redis.UniversalClient, pollInterval time.Duration) *Watcher 
 		tenantWeights: make(map[string]float64),
 		weightSum:     1.0,
 		cancelled:     make(map[string]int64),
+		cluster:       make(map[string]string),
 		stopCh:        make(chan struct{}),
 	}
 }
@@ -70,6 +72,7 @@ func (w *Watcher) Refresh(ctx context.Context) error {
 	hCmd := pipe.HGetAll(ctx, protocol.KeyCfgHandlers)
 	qCmd := pipe.HGetAll(ctx, protocol.KeyCfgQueues)
 	twCmd := pipe.HGetAll(ctx, protocol.KeyCfgTenantWeights)
+	clCmd := pipe.HGetAll(ctx, protocol.KeyCfgCluster)
 	cutoff := time.Now().Add(-48 * time.Hour).UnixMilli()
 	cCmd := pipe.ZRangeByScore(ctx, protocol.KeyBatchCancelled, &redis.ZRangeBy{
 		Min: strconv.FormatInt(cutoff, 10),
@@ -122,11 +125,19 @@ func (w *Watcher) Refresh(ctx context.Context) error {
 		}
 	}
 
+	cluster := make(map[string]string)
+	if m, e := clCmd.Result(); e == nil {
+		for k, v := range m {
+			cluster[k] = v
+		}
+	}
+
 	w.mu.Lock()
 	w.handlers = handlers
 	w.queues = queues
 	w.tenantWeights = weights
 	w.weightSum = sumW
+	w.cluster = cluster
 	for id, ts := range w.cancelled {
 		if nowMS-ts < int64((5*time.Minute)/time.Millisecond) {
 			cancelled[id] = ts
@@ -135,6 +146,40 @@ func (w *Watcher) Refresh(ctx context.Context) error {
 	w.cancelled = cancelled
 	w.mu.Unlock()
 	return err
+}
+
+// ClusterInt returns an integer override from kb:cfg:cluster, or fallback if unset/invalid.
+func (w *Watcher) ClusterInt(key string, fallback int) int {
+	if w == nil {
+		return fallback
+	}
+	w.mu.RLock()
+	raw, ok := w.cluster[key]
+	w.mu.RUnlock()
+	if !ok || raw == "" {
+		return fallback
+	}
+	if n, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && n > 0 {
+		return n
+	}
+	return fallback
+}
+
+// ClusterFloat returns a float override from kb:cfg:cluster, or fallback if unset/invalid.
+func (w *Watcher) ClusterFloat(key string, fallback float64) float64 {
+	if w == nil {
+		return fallback
+	}
+	w.mu.RLock()
+	raw, ok := w.cluster[key]
+	w.mu.RUnlock()
+	if !ok || raw == "" {
+		return fallback
+	}
+	if f, err := strconv.ParseFloat(strings.TrimSpace(raw), 64); err == nil && f > 0 {
+		return f
+	}
+	return fallback
 }
 
 func (w *Watcher) pubSubLoop() {

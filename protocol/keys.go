@@ -64,6 +64,7 @@ const (
 	KeyCfgPausedQueues  = "kb:cfg:paused_queues"  // SET: queue
 	KeyCfgTenantGuard   = "kb:cfg:tenant_guard"   // HASH: field -> value / JSON
 	KeyCfgCron          = "kb:cfg:cron"           // HASH: name -> CronSpec JSON
+	KeyCfgCluster       = "kb:cfg:cluster"        // HASH: param -> value (live UI overrides)
 
 	// Async UI command queue (Ruby UI pushes, Go Control Plane executes).
 	KeyOpsCommands     = "kb:ops:commands" // LIST: OpsCommand JSON

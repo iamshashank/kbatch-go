@@ -315,13 +315,26 @@ var controlStartedMS = time.Now().UnixMilli()
 func (d *Daemon) writeHeartbeat(ctx context.Context) {
 	host, _ := os.Hostname()
 	hb, _ := json.Marshal(map[string]interface{}{
-		"pod_id":        d.cfg.PodID,
-		"hostname":      host,
-		"pid":           os.Getpid(),
-		"started_ms":    controlStartedMS,
-		"updated_ms":    time.Now().UnixMilli(),
-		"plain_window":  d.feeder.cfg.DefaultPlainWindow,
-		"tenant_window": d.feeder.cfg.DefaultTenantWindow,
+		"pod_id":                   d.cfg.PodID,
+		"hostname":                 host,
+		"pid":                      os.Getpid(),
+		"started_ms":               controlStartedMS,
+		"updated_ms":               time.Now().UnixMilli(),
+		"plain_window":             d.watcher.ClusterInt("default_plain_window", d.feeder.cfg.DefaultPlainWindow),
+		"tenant_window":            d.watcher.ClusterInt("default_tenant_window", d.feeder.cfg.DefaultTenantWindow),
+		"delayed_window":           d.watcher.ClusterInt("default_delayed_window", d.feeder.cfg.DefaultDelayedWindow),
+		"poll_batch_max":           d.watcher.ClusterInt("poll_batch_max", d.feeder.cfg.PollBatchMax),
+		"max_redis_memory_ratio":   d.watcher.ClusterFloat("max_redis_memory_ratio", d.feeder.cfg.MaxRedisMemoryRatio),
+		"reclaim_interval_sec":     int(d.cfg.ReclaimInterval.Seconds()),
+		"maintenance_interval_sec": int(d.cfg.MaintenanceInterval.Seconds()),
+		"config_backup_sec":        int(d.cfg.ConfigBackupInterval.Seconds()),
+		"snapshot_interval_sec":    int(d.cfg.SnapshotInterval.Seconds()),
+		"heartbeat_ttl_sec":        int(d.cfg.HeartbeatTTL.Seconds()),
+		"startup_plain_window":     d.feeder.cfg.DefaultPlainWindow,
+		"startup_tenant_window":    d.feeder.cfg.DefaultTenantWindow,
+		"startup_delayed_window":   d.feeder.cfg.DefaultDelayedWindow,
+		"startup_poll_batch_max":   d.feeder.cfg.PollBatchMax,
+		"startup_mem_ratio":        d.feeder.cfg.MaxRedisMemoryRatio,
 	})
 	d.loopErr(ctx, "heartbeat", d.cfg.Redis.Set(ctx, protocol.KeyLiveControlPrefix+d.cfg.PodID, string(hb), d.cfg.HeartbeatTTL).Err())
 }

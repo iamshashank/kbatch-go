@@ -694,6 +694,7 @@ type ConfigBackupSnapshot struct {
 	PausedQueues  []string          `json:"paused_queues,omitempty"`
 	TenantGuard   map[string]string `json:"tenant_guard,omitempty"`
 	Cron          map[string]string `json:"cron,omitempty"`
+	Cluster       map[string]string `json:"cluster,omitempty"`
 }
 
 func BackupConfigToKafka(ctx context.Context, st *store.Store, prod kafkabus.Producer) error {
@@ -705,6 +706,7 @@ func BackupConfigToKafka(ctx context.Context, st *store.Store, prod kafkabus.Pro
 	snap.PausedTenants, _ = st.RDB.SMembers(ctx, protocol.KeyCfgPausedTenants).Result()
 	snap.PausedQueues, _ = st.RDB.SMembers(ctx, protocol.KeyCfgPausedQueues).Result()
 	snap.TenantGuard, _ = st.RDB.HGetAll(ctx, protocol.KeyCfgTenantGuard).Result()
+	snap.Cluster, _ = st.RDB.HGetAll(ctx, protocol.KeyCfgCluster).Result()
 	snap.Cron, _ = st.RDB.HGetAll(ctx, protocol.KeyCfgCron).Result()
 
 	b, err := json.Marshal(snap)
@@ -753,6 +755,7 @@ func RestoreConfigSnapshot(ctx context.Context, st *store.Store, raw []byte) err
 	putSet(protocol.KeyCfgPausedTenants, snap.PausedTenants)
 	putSet(protocol.KeyCfgPausedQueues, snap.PausedQueues)
 	putHash(protocol.KeyCfgTenantGuard, snap.TenantGuard)
+	putHash(protocol.KeyCfgCluster, snap.Cluster)
 	putHash(protocol.KeyCfgCron, snap.Cron)
 	_, err := pipe.Exec(ctx)
 	return err

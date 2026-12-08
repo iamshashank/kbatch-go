@@ -140,7 +140,7 @@ func (f *Feeder) IsMemoryBackpressured(ctx context.Context) bool {
 		return false
 	}
 
-	ratio := f.cfg.MaxRedisMemoryRatio
+	ratio := f.watcher.ClusterFloat("max_redis_memory_ratio", f.cfg.MaxRedisMemoryRatio)
 	if ratio <= 0 || ratio >= 1 {
 		ratio = 0.80
 	}
@@ -294,7 +294,7 @@ func (f *Feeder) ingestDelayed(ctx context.Context, partition int32, decoded []d
 	if len(entries) == 0 {
 		return 0, false, last, nil
 	}
-	res, err := f.st.IndexDelayedBatch(ctx, partition, f.cfg.DefaultDelayedWindow, entries)
+	res, err := f.st.IndexDelayedBatch(ctx, partition, f.watcher.ClusterInt("default_delayed_window", f.cfg.DefaultDelayedWindow), entries)
 	if err != nil {
 		return 0, false, -1, err
 	}
@@ -333,7 +333,7 @@ func (f *Feeder) ingestFair(ctx context.Context, topic string, partition int32, 
 	if len(fairRecs) == 0 {
 		return 0, false, last, nil
 	}
-	res, err := f.st.IngestFairBatch(ctx, topic, partition, lane, f.cfg.DefaultTenantWindow, fairRecs)
+	res, err := f.st.IngestFairBatch(ctx, topic, partition, lane, f.watcher.ClusterInt("default_tenant_window", f.cfg.DefaultTenantWindow), fairRecs)
 	if err != nil {
 		return 0, false, -1, err
 	}
@@ -396,7 +396,7 @@ func (f *Feeder) ingestPlain(ctx context.Context, topic string, partition int32,
 			highest = maxInt64(highest, decoded[idx-1].offset)
 			continue
 		}
-		wCap := f.cfg.DefaultPlainWindow
+		wCap := f.watcher.ClusterInt("default_plain_window", f.cfg.DefaultPlainWindow)
 		if qCfg, ok := f.watcher.Queue(r0.q); ok && qCfg.WindowMax > 0 {
 			wCap = qCfg.WindowMax
 		}
@@ -570,7 +570,7 @@ func (f *Feeder) runKafkaSession(ctx context.Context, brokers []string) error {
 		mu.Unlock()
 
 		pollCtx, cancelPoll := context.WithTimeout(ctx, pollTimeout)
-		fetches := cl.PollRecords(pollCtx, f.cfg.PollBatchMax)
+		fetches := cl.PollRecords(pollCtx, f.watcher.ClusterInt("poll_batch_max", f.cfg.PollBatchMax))
 		cancelPoll()
 		if fetches.IsClientClosed() {
 			return fmt.Errorf("kafka client closed")

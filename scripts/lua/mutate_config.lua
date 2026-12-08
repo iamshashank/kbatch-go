@@ -209,6 +209,23 @@ elseif op == 'tenant_guard' then
   if (ARGV[6] or '') ~= '' then redis.call('PUBLISH', ARGV[6], 'tenant_guard') end
   return 1
 
+-- KEYS[1]=kb:cfg:cluster, KEYS[2]=kb:audit
+-- ARGV={"cluster_config", field, mode("set"|"del"), value, chan, audit_json}
+elseif op == 'cluster_config' then
+  local field = ARGV[2] or ''
+  local mode = ARGV[3] or 'set'
+  local val = ARGV[4] or ''
+  local chan = ARGV[5] or ''
+  if field == '' then return 0 end
+  if mode == 'del' then
+    redis.call('HDEL', KEYS[1], field)
+  else
+    redis.call('HSET', KEYS[1], field, val)
+  end
+  appendAudit(KEYS[2], ARGV[6])
+  if chan ~= '' then redis.call('PUBLISH', chan, 'cluster_config') end
+  return 1
+
 -- KEYS[1]=kb:sched:pending, KEYS[2]=kb:audit
 -- ARGV={"sched_run_now", now_ms, audit_json, member1, member2, ...}
 elseif op == 'sched_run_now' then
