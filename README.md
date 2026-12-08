@@ -21,6 +21,24 @@ High-throughput distributed background job, Sidekiq-Enterprise-style workflow ba
 
 ## Quickstart
 
+### Prerequisites
+- **Go 1.24+**
+- **Apache Kafka 3.x+** (KRaft or ZooKeeper)
+- **Redis 7.0+** configured with **`maxmemory-policy noeviction`** (so active leases and batch bitmaps are never evicted)
+
+> **Want to try the full stack in 60 seconds?** Run `make up` in the companion `kbatch-demo` directory to launch Kafka, Redis, 2 Go control pods, 4 Go worker pods, a Rails app + Ruby worker, Prometheus, and Grafana (`http://localhost:3001/kbatch`).
+
+### Environment Configuration
+
+| Variable | Required | Default | Purpose |
+|---|---|---|---|
+| `KBATCH_BROKERS` | Yes | `localhost:9092` | Comma-separated Kafka broker addresses |
+| `KBATCH_REDIS_URL` | Yes | `redis://localhost:6379/0` | Primary Redis 7+ URL (`redis://` or `rediss://`) |
+| `KBATCH_RATE_LIMIT_REDIS_URL` | No | *(falls back to `KBATCH_REDIS_URL`)* | Dedicated Redis or comma-separated Redis Cluster seeds for high-RPS rate limiters |
+| `KBATCH_ENCRYPTION_KEYS` | No | *(disabled)* | Comma-separated `id:base64_32byte_key` for AES-256-GCM arg encryption (first key encrypts, all decrypt) |
+| `KBATCH_METRICS_ADDR` | No | `:9464` | Prometheus `/metrics` listen address for `kbatch control` |
+| `KBATCH_TOPIC_REPLICATION` | No | `1` | Replication factor for auto-created `kbatch.*` Kafka topics |
+
 ### 1. Run the Control Plane Daemon (2+ Pods Recommended for HA)
 ```bash
 KBATCH_BROKERS=localhost:9092 \

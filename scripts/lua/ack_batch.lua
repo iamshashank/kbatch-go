@@ -346,6 +346,12 @@ while i <= #ARGV do
         addCore(perfCore, 'dur_ms_sum', dFloor)
         addCore(perfCore, latencyField(durMS), 1)
       end
+      if tnt ~= '' then
+        addSafe(perfSafe, perfSafeFB, 'tn:' .. tnt .. ':' .. status, 'tn:_other:' .. status, 1)
+        if ran then
+          addSafe(perfSafe, perfSafeFB, 'tn:' .. tnt .. ':dur', 'tn:_other:dur', dFloor)
+        end
+      end
       if q ~= '' then
         addSafe(perfSafe, perfSafeFB, 'q:' .. q .. ':' .. status, 'q:_other:' .. status, 1)
         addSafe(statsSafe, statsSafeFB, 'q:' .. q .. ':' .. status, 'q:_other:' .. status, 1)
