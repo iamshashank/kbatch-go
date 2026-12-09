@@ -35,6 +35,10 @@ const (
 	TopicJobsPrefix     = "kbatch.jobs."
 	TopicFairTime       = "kbatch.fair.time"
 	TopicFairThroughput = "kbatch.fair.throughput"
+	TopicFairTimeGo     = "kbatch.fair.time.go"
+	TopicFairTimeRuby   = "kbatch.fair.time.ruby"
+	TopicFairThruGo     = "kbatch.fair.throughput.go"
+	TopicFairThruRuby   = "kbatch.fair.throughput.ruby"
 	TopicDelayed        = "kbatch.delayed"
 	TopicDeadLetter     = "kbatch.dead_letter"
 	TopicConfig         = "kbatch.config"
@@ -117,7 +121,15 @@ const (
 	KeyLiveControlPrefix = "kb:live:control:" // STRING JSON EX 30s
 )
 
-// JobsTopic returns the Kafka topic name for a logical plain queue.
+// NormalizeRuntime canonicalizes a runtime string to "go" or "ruby" (defaulting to "go").
+func NormalizeRuntime(rt string) string {
+	if strings.EqualFold(strings.TrimSpace(rt), RuntimeRuby) {
+		return RuntimeRuby
+	}
+	return RuntimeGo
+}
+
+// JobsTopic returns the legacy shared Kafka topic name for a logical plain queue.
 func JobsTopic(queue string) string {
 	q := SanitizeName(queue)
 	if q == "" {
@@ -126,7 +138,17 @@ func JobsTopic(queue string) string {
 	return TopicJobsPrefix + q
 }
 
-// FairTopic returns the Kafka ingest topic for a WFQ lane ("time" or "throughput").
+// JobsTopicForRuntime returns a runtime-isolated Kafka topic ("kbatch.jobs.<runtime>.<queue>")
+// so a slow runtime can never head-of-line block a fast runtime on the same logical queue.
+func JobsTopicForRuntime(queue, runtime string) string {
+	q := SanitizeName(queue)
+	if q == "" {
+		q = DefaultQueue
+	}
+	return TopicJobsPrefix + NormalizeRuntime(runtime) + "." + q
+}
+
+// FairTopic returns the legacy Kafka ingest topic for a WFQ lane ("time" or "throughput").
 func FairTopic(lane string) string {
 	switch lane {
 	case FairTime:
@@ -136,6 +158,41 @@ func FairTopic(lane string) string {
 	default:
 		return ""
 	}
+}
+
+// FairTopicForRuntime returns a runtime-isolated Kafka ingest topic ("kbatch.fair.<lane>.<runtime>")
+// so slow Ruby workers hitting their tenant window cap never pause fast Go workers' partitions.
+func FairTopicForRuntime(lane, runtime string) string {
+	base := FairTopic(lane)
+	if base == "" {
+		return ""
+	}
+	return base + "." + NormalizeRuntime(runtime)
+}
+
+// IsFairTopic reports whether topic is a legacy or runtime-isolated WFQ fair topic,
+// returning the lane ("time" or "throughput") and true when matched.
+func IsFairTopic(topic string) (string, bool) {
+	switch topic {
+	case TopicFairTime, TopicFairTimeGo, TopicFairTimeRuby:
+		return FairTime, true
+	case TopicFairThroughput, TopicFairThruGo, TopicFairThruRuby:
+		return FairThroughput, true
+	default:
+		return "", false
+	}
+}
+
+// QueueFromJobsTopic extracts the logical queue name from either "kbatch.jobs.<rt>.<q>" or "kbatch.jobs.<q>".
+func QueueFromJobsTopic(topic string) string {
+	rest := strings.TrimPrefix(topic, TopicJobsPrefix)
+	if strings.HasPrefix(rest, RuntimeGo+".") {
+		return strings.TrimPrefix(rest, RuntimeGo+".")
+	}
+	if strings.HasPrefix(rest, RuntimeRuby+".") {
+		return strings.TrimPrefix(rest, RuntimeRuby+".")
+	}
+	return rest
 }
 
 // FeederOffsetKey tracks the highest ingested Kafka offset per partition for idempotent replay.
@@ -204,10 +261,10 @@ func RouteDelayedTopic(env *Envelope, nowMS int64) string {
 	if rem <= 0 {
 		env.RunAtMS = 0
 		env.HopAtMS = 0
-		if ft := FairTopic(env.Fairness); ft != "" {
+		if ft := FairTopicForRuntime(env.Fairness, env.Runtime); ft != "" {
 			return ft
 		}
-		return JobsTopic(env.Queue)
+		return JobsTopicForRuntime(env.Queue, env.Runtime)
 	}
 
 	tiers := SchedTiers

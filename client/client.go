@@ -706,10 +706,10 @@ func ResolveTargetTopicAt(env *protocol.Envelope, nowMS int64) string {
 	if env.RunAtMS > nowMS {
 		return protocol.RouteDelayedTopic(env, nowMS)
 	}
-	if ft := protocol.FairTopic(env.Fairness); ft != "" {
+	if ft := protocol.FairTopicForRuntime(env.Fairness, env.Runtime); ft != "" {
 		return ft
 	}
-	return protocol.JobsTopic(env.Queue)
+	return protocol.JobsTopicForRuntime(env.Queue, env.Runtime)
 }
 
 func toArgsMap(v interface{}) (map[string]interface{}, error) {

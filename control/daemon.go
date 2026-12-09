@@ -121,9 +121,13 @@ func SystemTopicsWithFairPartitions(replication int16, fairPartitions int32) []k
 	days := func(n int) *string { return str(strconv.FormatInt(int64(n)*24*3600*1000, 10)) }
 	specs := []kafkabus.TopicSpec{
 		// Backlog topics must retain longer than the deepest expected backlog.
-		{Name: protocol.JobsTopic(protocol.DefaultQueue), Partitions: 8, ReplicationFactor: replication, Configs: map[string]*string{"retention.ms": days(14)}},
-		{Name: protocol.TopicFairTime, Partitions: fairPartitions, ReplicationFactor: replication, Configs: map[string]*string{"retention.ms": days(14)}},
-		{Name: protocol.TopicFairThroughput, Partitions: fairPartitions, ReplicationFactor: replication, Configs: map[string]*string{"retention.ms": days(14)}},
+		// Runtime-isolated topics prevent slow Ruby workers from pausing fast Go workers' partitions.
+		{Name: protocol.JobsTopicForRuntime(protocol.DefaultQueue, protocol.RuntimeGo), Partitions: 8, ReplicationFactor: replication, Configs: map[string]*string{"retention.ms": days(14)}},
+		{Name: protocol.JobsTopicForRuntime(protocol.DefaultQueue, protocol.RuntimeRuby), Partitions: 8, ReplicationFactor: replication, Configs: map[string]*string{"retention.ms": days(14)}},
+		{Name: protocol.TopicFairTimeGo, Partitions: fairPartitions, ReplicationFactor: replication, Configs: map[string]*string{"retention.ms": days(14)}},
+		{Name: protocol.TopicFairTimeRuby, Partitions: fairPartitions, ReplicationFactor: replication, Configs: map[string]*string{"retention.ms": days(14)}},
+		{Name: protocol.TopicFairThruGo, Partitions: fairPartitions, ReplicationFactor: replication, Configs: map[string]*string{"retention.ms": days(14)}},
+		{Name: protocol.TopicFairThruRuby, Partitions: fairPartitions, ReplicationFactor: replication, Configs: map[string]*string{"retention.ms": days(14)}},
 		// Must exceed the 14d schedule horizon plus the 24h max retry backoff.
 		{Name: protocol.TopicDelayed, Partitions: 8, ReplicationFactor: replication, Configs: map[string]*string{"retention.ms": days(30)}},
 		{Name: protocol.TopicDeadLetter, Partitions: 4, ReplicationFactor: replication, Configs: map[string]*string{"retention.ms": days(30)}},

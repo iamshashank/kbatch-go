@@ -244,8 +244,8 @@ func TestBatchCallbacksWindowBackpressureAndTracing(t *testing.T) {
 
 	// First feeder pass: window=5, so only 5 of 12 are pushed into Redis; 7 remain on Kafka!
 	ts.stepControl(ctx, t)
-	if ts.cursors[protocol.JobsTopic("default")] != 5 {
-		t.Fatalf("expected feeder cursor paused at offset 5 due to window=5, got %d", ts.cursors[protocol.JobsTopic("default")])
+	if ts.cursors[protocol.JobsTopicForRuntime("default", protocol.RuntimeGo)] != 5 {
+		t.Fatalf("expected feeder cursor paused at offset 5 due to window=5, got %d", ts.cursors[protocol.JobsTopicForRuntime("default", protocol.RuntimeGo)])
 	}
 
 	eng := kbatch.NewWorker(ts.rdb, mux, kbatch.WorkerConfig{

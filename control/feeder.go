@@ -25,7 +25,7 @@ import (
 )
 
 // FeederTopicsRegex selects every topic the feeder owns.
-const FeederTopicsRegex = `^kbatch\.(jobs\..+|fair\.(time|throughput)|delayed)$`
+const FeederTopicsRegex = `^kbatch\.(jobs\..+|fair\.(time|throughput)(\.(go|ruby))?|delayed)$`
 
 const maxRawDLTBytes = 64 << 10
 
@@ -257,7 +257,9 @@ func (f *Feeder) IngestPartitionSlice(ctx context.Context, topic string, partiti
 	switch topic {
 	case protocol.TopicDelayed:
 		accepted, full, highest, err = f.ingestDelayed(ctx, partition, decoded)
-	case protocol.TopicFairTime, protocol.TopicFairThroughput:
+	case protocol.TopicFairTime, protocol.TopicFairThroughput,
+		protocol.TopicFairTimeGo, protocol.TopicFairTimeRuby,
+		protocol.TopicFairThruGo, protocol.TopicFairThruRuby:
 		accepted, full, highest, err = f.ingestFair(ctx, topic, partition, decoded)
 	default:
 		accepted, full, highest, err = f.ingestPlain(ctx, topic, partition, decoded)
@@ -305,9 +307,9 @@ func (f *Feeder) ingestDelayed(ctx context.Context, partition int32, decoded []d
 }
 
 func (f *Feeder) ingestFair(ctx context.Context, topic string, partition int32, decoded []decodedRecord) (int, bool, int64, error) {
-	lane := protocol.FairTime
-	if topic == protocol.TopicFairThroughput {
-		lane = protocol.FairThroughput
+	lane, _ := protocol.IsFairTopic(topic)
+	if lane == "" {
+		lane = protocol.FairTime
 	}
 	fairRecs := make([]store.FairIngestRecord, 0, len(decoded))
 	for _, d := range decoded {
@@ -346,7 +348,7 @@ func (f *Feeder) ingestFair(ctx context.Context, topic string, partition int32, 
 // ingestPlain groups contiguous runs that share (runtime, queue, priority) so each Lua call
 // targets one ready list while the per-partition offset stays strictly monotonic.
 func (f *Feeder) ingestPlain(ctx context.Context, topic string, partition int32, decoded []decodedRecord) (int, bool, int64, error) {
-	defaultQ := strings.TrimPrefix(topic, protocol.TopicJobsPrefix)
+	defaultQ := protocol.QueueFromJobsTopic(topic)
 	type route struct {
 		rt   string
 		q    string
