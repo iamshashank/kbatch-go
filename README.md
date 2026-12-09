@@ -465,6 +465,37 @@ func runWorker(ctx context.Context, cl *kbatch.Client) error {
 
 ---
 
+## Distributed Rate Limiters (`limiter`)
+
+`limiter.New(rdb)` (or `limiter.NewFromEnv(rdb)`) enforces cluster-wide rate limits shared across **all Go and Ruby worker pods** via a single atomic Lua script (`rate_limit.lua`):
+
+```go
+rl := limiter.New(rdb)
+conc   := rl.Concurrent("partner-inflight", 15, 3*time.Minute) // max 15 in-flight; 3m crash lease
+win    := rl.Window("partner-rpm", 500, time.Minute)           // max 500 in any rolling 60s
+bucket := rl.Bucket("partner-hourly", 20000, time.Hour)        // max 20,000 per clock hour
+
+err := conc.Within(ctx, func(ctx context.Context) error {
+    return win.Within(ctx, func(ctx context.Context) error {
+        return callPartnerAPI(ctx)
+    })
+})
+```
+
+| Limiter | What It Limits | Redis Structure & RAM | Boundary Behavior | Wait / Retry Behavior | Best Used For |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`Concurrent(name, limit, lease)`** | Max **simultaneous in-flight** holders across all pods. | ZSET (`kb:rl:<name>`) scored by lease expiry (`~80 B × limit`). | Releases immediately when `fn` returns; auto-reclaims after `lease` if a pod crashes. | Polls with jittered exponential backoff (`Poll: true`). | Protecting **DB connection pools**, **slow downstream services**, or **CPU/memory-heavy jobs** where parallelism is the bottleneck. |
+| **`Window(name, limit, interval)`** | Max calls in **any rolling interval** (no boundary spikes). | $O(1)$ 25-sub-bucket Redis Hash (`<= 26` fields, `~260 B` constant RAM at any limit). | **Smooth — zero boundary burst.** Interpolates the oldest overlapping sub-bucket so `00:59` + `01:00` cannot double the rate. | Returns exact wait until the next sub-bucket frees capacity, plus jitter. | **Third-party REST / webhook APIs** (Stripe, Twilio, Slack) enforcing strict rolling RPM/RPS limits. |
+| **`Bucket(name, limit, interval)`** | Max calls per **fixed epoch-aligned interval** (resets on the clock boundary). | Single Redis String counter (`kb:rl:<name>:<slot>`, `~64 B` RAM) with `PEXPIRE`. | **Hard reset at boundary.** Allows up to `2× limit` across a boundary, then blocks until the next slot. | Sleeps until the start of the next fixed interval, plus jitter. | **Hourly / daily quotas** that reset on the clock, or ultra-cheap coarse throttling. |
+
+- **Over-limit behavior:** `Within` returns `worker.OverLimitError`. The worker engine reschedules the job with jitter **without consuming a retry attempt**, up to `worker.MaxReschedules` (`20`), after which it becomes a normal failure.
+- **Disabling & live UI overrides:**
+  - Set `KBATCH_RATE_LIMITING_ENABLED=0` (or `rl.SetDisabled(true)`) to bypass rate limiting locally with **zero Redis Lua calls**.
+  - Toggle rate limiting cluster-wide or override individual rules (`kind`, `limit`, `span_ms`, `enabled`) live from the KBatch Web UI (`/kbatch/config` → **Rate Limiting**); workers hot-reload changes within 2 seconds.
+  - Set `KBATCH_RATE_LIMIT_REDIS_URL` to offload rate limiters onto a dedicated Redis instance or Redis Cluster.
+
+---
+
 ## Production Features Quick Reference
 
 - **Rate Limiters (`limiter.New(rdb)`):** `Concurrent(name, limit, lease)`, `Window(name, limit, interval)` ($O(1)$ 25-sub-bucket Redis Hash), and `Bucket(name, limit, interval)`. Over-limit calls reschedule without consuming retry attempts (`MaxReschedules = 20`).

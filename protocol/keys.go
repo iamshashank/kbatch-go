@@ -69,6 +69,7 @@ const (
 	KeyCfgTenantGuard   = "kb:cfg:tenant_guard"   // HASH: field -> value / JSON
 	KeyCfgCron          = "kb:cfg:cron"           // HASH: name -> CronSpec JSON
 	KeyCfgCluster       = "kb:cfg:cluster"        // HASH: param -> value (live UI overrides)
+	KeyCfgRateLimits    = "kb:cfg:ratelimits"     // HASH: limiter_name -> JSON rule override
 
 	// Async UI command queue (Ruby UI pushes, Go Control Plane executes).
 	KeyOpsCommands     = "kb:ops:commands" // LIST: OpsCommand JSON

@@ -219,7 +219,7 @@ type Config struct {
 	Queues           []string          // optional queue whitelist (empty = all queues for "go" runtime)
 	LeaseTTL         time.Duration     // default 3m
 	PollIdleBackoff  time.Duration     // default 25ms when queues are empty
-	AckFlushInterval time.Duration     // default 8ms micro-batch flush
+	AckFlushInterval time.Duration     // default 50ms micro-batch flush
 	DrainTimeout     time.Duration     // 0 = 30s; negative = unlimited (wait for every job, keep renewing leases)
 	GlobalFairBudget int               // default 256
 	Keyring          *argcrypt.Keyring // decrypts encrypted job args; defaults to $KBATCH_ENCRYPTION_KEYS
@@ -299,7 +299,7 @@ func NewEngine(rdb redis.UniversalClient, mux *Mux, cfg Config) *Engine {
 		cfg.PollIdleBackoff = 25 * time.Millisecond
 	}
 	if cfg.AckFlushInterval <= 0 {
-		cfg.AckFlushInterval = 8 * time.Millisecond
+		cfg.AckFlushInterval = 50 * time.Millisecond
 	}
 	if cfg.DrainTimeout == 0 {
 		cfg.DrainTimeout = 30 * time.Second
@@ -782,8 +782,8 @@ func (e *Engine) flushAcksNow(ctx context.Context) {
 			return
 		}
 		n := len(e.ackBuf)
-		if n > 32 {
-			n = 32
+		if n > 64 {
+			n = 64
 		}
 		chunk := make([]store.AckItem, n)
 		copy(chunk, e.ackBuf[:n])

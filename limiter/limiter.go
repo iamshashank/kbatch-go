@@ -13,10 +13,13 @@ package limiter
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -27,9 +30,20 @@ import (
 )
 
 const (
-	keyPrefix   = "kb:rl:"
-	EnvRedisURL = protocol.EnvRateLimitRedisURL
+	keyPrefix              = "kb:rl:"
+	EnvRedisURL            = protocol.EnvRateLimitRedisURL
+	EnvRateLimitingEnabled = "KBATCH_RATE_LIMITING_ENABLED"
+	cfgCacheTTL            = 2 * time.Second
 )
+
+// RuleOverride is a live per-limiter configuration stored in kb:cfg:ratelimits (via Web UI or API).
+type RuleOverride struct {
+	Name    string `json:"name"`
+	Kind    string `json:"kind"`
+	Limit   int    `json:"limit"`
+	SpanMS  int64  `json:"span_ms"`
+	Enabled bool   `json:"enabled"`
+}
 
 var script = redis.NewScript(scripts.Source("rate_limit"))
 
@@ -45,10 +59,25 @@ const (
 type Manager struct {
 	rdb       redis.UniversalClient
 	ownsRedis bool
+	disabled  atomic.Bool
+
+	cfgMu       sync.RWMutex
+	cfgSyncedAt time.Time
+	clusterOn   bool
+	rules       map[string]RuleOverride
+}
+
+func envRateLimitingDisabled() bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv(EnvRateLimitingEnabled)))
+	return v == "0" || v == "false" || v == "off" || v == "no"
 }
 
 // New returns a Manager backed by rdb (single-node or Redis Cluster).
-func New(rdb redis.UniversalClient) *Manager { return &Manager{rdb: rdb} }
+func New(rdb redis.UniversalClient) *Manager {
+	m := &Manager{rdb: rdb, clusterOn: true}
+	m.disabled.Store(envRateLimitingDisabled())
+	return m
+}
 
 // NewFromURL dials a dedicated Redis or Redis Cluster (comma-separated URLs/addrs) for rate limiters.
 // Call Close() when done to release connections.
@@ -57,7 +86,9 @@ func NewFromURL(rawURL string) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Manager{rdb: rdb, ownsRedis: true}, nil
+	m := &Manager{rdb: rdb, ownsRedis: true, clusterOn: true}
+	m.disabled.Store(envRateLimitingDisabled())
+	return m, nil
 }
 
 // NewFromEnv returns a Manager backed by $KBATCH_RATE_LIMIT_REDIS_URL when set (supporting both
@@ -88,8 +119,66 @@ func (m *Manager) Close() error {
 	return nil
 }
 
+// SetDisabled toggles local rate-limiting bypass for all limiters created by this Manager.
+// When disabled, Within runs fn immediately and TryAcquire succeeds with zero Redis calls.
+func (m *Manager) SetDisabled(disabled bool) { m.disabled.Store(disabled) }
+
+// Disabled reports whether rate limiting is locally disabled on this Manager.
+func (m *Manager) Disabled() bool { return m.disabled.Load() }
+
+// syncConfig refreshes kb:cfg:cluster["rate_limiting_enabled"] and kb:cfg:ratelimits at most
+// once every cfgCacheTTL (2s) so hot paths pay zero extra Redis RTTs.
+func (m *Manager) syncConfig(ctx context.Context) (bool, map[string]RuleOverride) {
+	if m == nil || m.rdb == nil {
+		return true, nil
+	}
+	now := time.Now()
+	m.cfgMu.RLock()
+	fresh := !m.cfgSyncedAt.IsZero() && now.Sub(m.cfgSyncedAt) < cfgCacheTTL
+	on, rules := m.clusterOn, m.rules
+	m.cfgMu.RUnlock()
+	if fresh {
+		return on, rules
+	}
+
+	rctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	pipe := m.rdb.Pipeline()
+	enCmd := pipe.HGet(rctx, protocol.KeyCfgCluster, "rate_limiting_enabled")
+	rulesCmd := pipe.HGetAll(rctx, protocol.KeyCfgRateLimits)
+	_, _ = pipe.Exec(rctx)
+
+	clusterOn := true
+	if raw, err := enCmd.Result(); err == nil {
+		v := strings.ToLower(strings.TrimSpace(raw))
+		if v == "0" || v == "false" || v == "off" || v == "no" {
+			clusterOn = false
+		}
+	}
+	parsed := make(map[string]RuleOverride)
+	if rawMap, err := rulesCmd.Result(); err == nil {
+		for k, raw := range rawMap {
+			var ro RuleOverride
+			if json.Unmarshal([]byte(raw), &ro) == nil {
+				if ro.Name == "" {
+					ro.Name = k
+				}
+				parsed[k] = ro
+			}
+		}
+	}
+
+	m.cfgMu.Lock()
+	m.cfgSyncedAt = now
+	m.clusterOn = clusterOn
+	m.rules = parsed
+	m.cfgMu.Unlock()
+	return clusterOn, parsed
+}
+
 // Limiter is one named limit. It is safe for concurrent use and cheap to create.
 type Limiter struct {
+	mgr   *Manager
 	rdb   redis.UniversalClient
 	name  string
 	kind  kind
@@ -121,23 +210,60 @@ func (m *Manager) make(name string, k kind, limit int, span time.Duration) *Limi
 	if span < time.Millisecond {
 		span = time.Millisecond
 	}
-	return &Limiter{rdb: m.rdb, name: name, kind: k, limit: limit, span: span}
+	return &Limiter{mgr: m, rdb: m.rdb, name: name, kind: k, limit: limit, span: span}
 }
 
 func (l *Limiter) key() string { return keyPrefix + l.name }
 
+// effective resolves whether this limiter is active and its effective (kind, limit, spanMS),
+// honoring local Manager.Disabled(), cluster kb:cfg:cluster["rate_limiting_enabled"], and
+// per-limiter overrides in kb:cfg:ratelimits.
+func (l *Limiter) effective(ctx context.Context) (active bool, k kind, limit int, spanMS int64) {
+	k = l.kind
+	limit = l.limit
+	spanMS = l.span.Milliseconds()
+	if l.mgr != nil && l.mgr.Disabled() {
+		return false, k, limit, spanMS
+	}
+	if l.mgr != nil {
+		clusterOn, rules := l.mgr.syncConfig(ctx)
+		if !clusterOn {
+			return false, k, limit, spanMS
+		}
+		if ro, ok := rules[l.name]; ok {
+			if !ro.Enabled {
+				return false, k, limit, spanMS
+			}
+			if ro.Kind == string(kindConcurrent) || ro.Kind == string(kindWindow) || ro.Kind == string(kindBucket) {
+				k = kind(ro.Kind)
+			}
+			if ro.Limit >= 1 {
+				limit = ro.Limit
+			}
+			if ro.SpanMS >= 1 {
+				spanMS = ro.SpanMS
+			}
+		}
+	}
+	return true, k, limit, spanMS
+}
+
 // Within runs fn if the limiter admits the caller, otherwise returns worker.OverLimitError.
 // For a Concurrent limiter the slot is released when fn returns.
 func (l *Limiter) Within(ctx context.Context, fn func(context.Context) error) error {
+	active, k, limit, spanMS := l.effective(ctx)
+	if !active {
+		return fn(ctx)
+	}
 	token := uuid.NewString()
-	ok, retry, err := l.acquire(ctx, token)
+	ok, retry, err := l.acquire(ctx, token, k, limit, spanMS)
 	if err != nil {
 		return fmt.Errorf("rate limiter %q: %w", l.name, err)
 	}
 	if !ok {
-		return worker.OverLimitError{Limiter: l.name, RetryIn: retry, Poll: l.kind == kindConcurrent}
+		return worker.OverLimitError{Limiter: l.name, RetryIn: retry, Poll: k == kindConcurrent}
 	}
-	if l.kind == kindConcurrent {
+	if k == kindConcurrent {
 		defer func() {
 			// Release even if ctx was cancelled mid-job.
 			rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
@@ -151,12 +277,16 @@ func (l *Limiter) Within(ctx context.Context, fn func(context.Context) error) er
 // TryAcquire reports whether the caller is admitted right now. For Concurrent limiters the
 // returned release func must be called when done; for the others it is a no-op.
 func (l *Limiter) TryAcquire(ctx context.Context) (release func(), retryIn time.Duration, ok bool, err error) {
+	active, k, limit, spanMS := l.effective(ctx)
+	if !active {
+		return func() {}, 0, true, nil
+	}
 	token := uuid.NewString()
-	ok, retryIn, err = l.acquire(ctx, token)
+	ok, retryIn, err = l.acquire(ctx, token, k, limit, spanMS)
 	if err != nil || !ok {
 		return func() {}, retryIn, false, err
 	}
-	if l.kind != kindConcurrent {
+	if k != kindConcurrent {
 		return func() {}, 0, true, nil
 	}
 	return func() {
@@ -166,9 +296,9 @@ func (l *Limiter) TryAcquire(ctx context.Context) (release func(), retryIn time.
 	}, 0, true, nil
 }
 
-func (l *Limiter) acquire(ctx context.Context, token string) (bool, time.Duration, error) {
+func (l *Limiter) acquire(ctx context.Context, token string, k kind, limit int, spanMS int64) (bool, time.Duration, error) {
 	res, err := script.Run(ctx, l.rdb, []string{l.key()},
-		string(l.kind), l.limit, l.span.Milliseconds(), time.Now().UnixMilli(), token).Slice()
+		string(k), limit, spanMS, time.Now().UnixMilli(), token).Slice()
 	if err != nil {
 		return false, 0, err
 	}
