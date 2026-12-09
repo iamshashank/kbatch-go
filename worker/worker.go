@@ -16,11 +16,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
-	"github.com/y-shashank/kbatch-go/argcrypt"
-	"github.com/y-shashank/kbatch-go/protocol"
-	"github.com/y-shashank/kbatch-go/runtimecfg"
-	"github.com/y-shashank/kbatch-go/store"
-	"github.com/y-shashank/kbatch-go/telemetry"
+	"github.com/iamshashank/kbatch-go/argcrypt"
+	"github.com/iamshashank/kbatch-go/protocol"
+	"github.com/iamshashank/kbatch-go/runtimecfg"
+	"github.com/iamshashank/kbatch-go/store"
+	"github.com/iamshashank/kbatch-go/telemetry"
 )
 
 // PermanentError skips remaining retry attempts and routes the job straight to Dead Letter (DLT).

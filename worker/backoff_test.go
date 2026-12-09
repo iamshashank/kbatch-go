@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y-shashank/kbatch-go/protocol"
+	"github.com/iamshashank/kbatch-go/protocol"
 )
 
 func TestComputeBackoffIsJittered(t *testing.T) {

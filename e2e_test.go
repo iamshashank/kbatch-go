@@ -14,14 +14,14 @@ import (
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
-	"github.com/y-shashank/kbatch-go"
-	"github.com/y-shashank/kbatch-go/control"
-	"github.com/y-shashank/kbatch-go/kafkabus"
-	"github.com/y-shashank/kbatch-go/protocol"
-	"github.com/y-shashank/kbatch-go/runtimecfg"
-	"github.com/y-shashank/kbatch-go/store"
-	"github.com/y-shashank/kbatch-go/telemetry"
-	"github.com/y-shashank/kbatch-go/worker"
+	"github.com/iamshashank/kbatch-go"
+	"github.com/iamshashank/kbatch-go/control"
+	"github.com/iamshashank/kbatch-go/kafkabus"
+	"github.com/iamshashank/kbatch-go/protocol"
+	"github.com/iamshashank/kbatch-go/runtimecfg"
+	"github.com/iamshashank/kbatch-go/store"
+	"github.com/iamshashank/kbatch-go/telemetry"
+	"github.com/iamshashank/kbatch-go/worker"
 )
 
 type testStack struct {

@@ -14,10 +14,10 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
-	"github.com/y-shashank/kbatch-go/limiter"
-	"github.com/y-shashank/kbatch-go/protocol"
-	"github.com/y-shashank/kbatch-go/telemetry"
-	"github.com/y-shashank/kbatch-go/worker"
+	"github.com/iamshashank/kbatch-go/limiter"
+	"github.com/iamshashank/kbatch-go/protocol"
+	"github.com/iamshashank/kbatch-go/telemetry"
+	"github.com/iamshashank/kbatch-go/worker"
 )
 
 type args = map[string]interface{}

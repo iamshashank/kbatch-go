@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
-	"github.com/y-shashank/kbatch-go/protocol"
-	"github.com/y-shashank/kbatch-go/telemetry"
+	"github.com/iamshashank/kbatch-go/protocol"
+	"github.com/iamshashank/kbatch-go/telemetry"
 )
 
 var (

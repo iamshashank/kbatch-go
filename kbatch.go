@@ -4,11 +4,11 @@ package kbatch
 import (
 	"context"
 
-	"github.com/y-shashank/kbatch-go/client"
-	"github.com/y-shashank/kbatch-go/limiter"
-	"github.com/y-shashank/kbatch-go/protocol"
-	"github.com/y-shashank/kbatch-go/telemetry"
-	"github.com/y-shashank/kbatch-go/worker"
+	"github.com/iamshashank/kbatch-go/client"
+	"github.com/iamshashank/kbatch-go/limiter"
+	"github.com/iamshashank/kbatch-go/protocol"
+	"github.com/iamshashank/kbatch-go/telemetry"
+	"github.com/iamshashank/kbatch-go/worker"
 )
 
 const (

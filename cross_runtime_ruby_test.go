@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y-shashank/kbatch-go"
-	"github.com/y-shashank/kbatch-go/kafkabus"
-	"github.com/y-shashank/kbatch-go/protocol"
-	"github.com/y-shashank/kbatch-go/runtimecfg"
-	"github.com/y-shashank/kbatch-go/worker"
+	"github.com/iamshashank/kbatch-go"
+	"github.com/iamshashank/kbatch-go/kafkabus"
+	"github.com/iamshashank/kbatch-go/protocol"
+	"github.com/iamshashank/kbatch-go/runtimecfg"
+	"github.com/iamshashank/kbatch-go/worker"
 )
 
 // TestCrossLanguageMixedRubyAndGoBatch spawns a real Ruby process (using kbatch-ruby) against

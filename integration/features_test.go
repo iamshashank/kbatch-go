@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
-	"github.com/y-shashank/kbatch-go/argcrypt"
-	"github.com/y-shashank/kbatch-go/client"
-	"github.com/y-shashank/kbatch-go/kafkabus"
-	"github.com/y-shashank/kbatch-go/protocol"
+	"github.com/iamshashank/kbatch-go/argcrypt"
+	"github.com/iamshashank/kbatch-go/client"
+	"github.com/iamshashank/kbatch-go/kafkabus"
+	"github.com/iamshashank/kbatch-go/protocol"
 )
 
 func (e *Env) callbackCount(bid, event string) int {

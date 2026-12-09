@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/y-shashank/kbatch-go/protocol"
-	"github.com/y-shashank/kbatch-go/runtimecfg"
-	"github.com/y-shashank/kbatch-go/store"
-	"github.com/y-shashank/kbatch-go/telemetry"
+	"github.com/iamshashank/kbatch-go/protocol"
+	"github.com/iamshashank/kbatch-go/runtimecfg"
+	"github.com/iamshashank/kbatch-go/store"
+	"github.com/iamshashank/kbatch-go/telemetry"
 )
 
 // CronSchedule is the parsed 5-field cron expression (implemented in protocol so the client can validate).

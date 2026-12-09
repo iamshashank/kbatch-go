@@ -8,12 +8,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/y-shashank/kbatch-go/client"
-	"github.com/y-shashank/kbatch-go/kafkabus"
-	"github.com/y-shashank/kbatch-go/protocol"
-	"github.com/y-shashank/kbatch-go/runtimecfg"
-	"github.com/y-shashank/kbatch-go/store"
-	"github.com/y-shashank/kbatch-go/telemetry"
+	"github.com/iamshashank/kbatch-go/client"
+	"github.com/iamshashank/kbatch-go/kafkabus"
+	"github.com/iamshashank/kbatch-go/protocol"
+	"github.com/iamshashank/kbatch-go/runtimecfg"
+	"github.com/iamshashank/kbatch-go/store"
+	"github.com/iamshashank/kbatch-go/telemetry"
 )
 
 // Outboxes lists every worker outbox the Control Plane flushes to Kafka.

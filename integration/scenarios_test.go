@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
-	"github.com/y-shashank/kbatch-go/client"
-	"github.com/y-shashank/kbatch-go/protocol"
+	"github.com/iamshashank/kbatch-go/client"
+	"github.com/iamshashank/kbatch-go/protocol"
 )
 
 // TestBackpressureKeepsBacklogOnKafka: with no workers running, the feeder must stop at the

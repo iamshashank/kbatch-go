@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y-shashank/kbatch-go/client"
-	"github.com/y-shashank/kbatch-go/protocol"
+	"github.com/iamshashank/kbatch-go/client"
+	"github.com/iamshashank/kbatch-go/protocol"
 )
 
 // TestZeroLossUnderChaos produces a realistic mix of jobs (priorities, a brand-new queue topic,

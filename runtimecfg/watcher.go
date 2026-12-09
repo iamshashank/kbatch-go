@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
-	"github.com/y-shashank/kbatch-go/protocol"
+	"github.com/iamshashank/kbatch-go/protocol"
 )
 
 // Watcher maintains zero-RTT in-memory caches of kb:cfg:* and kb:b:index:cancelled,

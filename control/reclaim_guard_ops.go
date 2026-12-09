@@ -10,12 +10,12 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
-	"github.com/y-shashank/kbatch-go/kafkabus"
-	"github.com/y-shashank/kbatch-go/protocol"
-	"github.com/y-shashank/kbatch-go/runtimecfg"
-	"github.com/y-shashank/kbatch-go/store"
-	"github.com/y-shashank/kbatch-go/telemetry"
-	"github.com/y-shashank/kbatch-go/worker"
+	"github.com/iamshashank/kbatch-go/kafkabus"
+	"github.com/iamshashank/kbatch-go/protocol"
+	"github.com/iamshashank/kbatch-go/runtimecfg"
+	"github.com/iamshashank/kbatch-go/store"
+	"github.com/iamshashank/kbatch-go/telemetry"
+	"github.com/iamshashank/kbatch-go/worker"
 )
 
 var (

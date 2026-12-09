@@ -9,7 +9,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/y-shashank/kbatch-go/protocol"
+	"github.com/iamshashank/kbatch-go/protocol"
 )
 
 func cronAuditJSON(op string, params map[string]string, by string, nowMS int64) string {

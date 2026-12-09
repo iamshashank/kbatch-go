@@ -18,8 +18,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/y-shashank/kbatch-go/client"
-	"github.com/y-shashank/kbatch-go/protocol"
+	"github.com/iamshashank/kbatch-go/client"
+	"github.com/iamshashank/kbatch-go/protocol"
 )
 
 // rubyApp is loaded by Ruby producers, workers and the Web UI. Handlers record into the same

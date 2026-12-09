@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
-	"github.com/y-shashank/kbatch-go/control"
-	"github.com/y-shashank/kbatch-go/telemetry"
+	"github.com/iamshashank/kbatch-go/control"
+	"github.com/iamshashank/kbatch-go/telemetry"
 )
 
 func main() {
@@ -22,7 +22,7 @@ func main() {
 		mode = os.Args[1]
 	}
 	if mode != "control" {
-		fmt.Fprintf(os.Stderr, "Usage: kbatch control\n(Go workers embed github.com/y-shashank/kbatch-go/worker directly in your service binary)\n")
+		fmt.Fprintf(os.Stderr, "Usage: kbatch control\n(Go workers embed github.com/iamshashank/kbatch-go/worker directly in your service binary)\n")
 		os.Exit(2)
 	}
 

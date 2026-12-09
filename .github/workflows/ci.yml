@@ -21,7 +21,7 @@ jobs:
     permissions:
       contents: write # only used to refresh the coverage badge on pushes to the default branch
     env:
-      # Optional: a fine-grained PAT with read access to y-shashank/kbatch-ruby. When set, the
+      # Optional: a fine-grained PAT with read access to iamshashank/kbatch-ruby. When set, the
       # cross-runtime (Go <-> real Ruby process) and Lua parity tests run for real instead of skipping.
       RUBY_REPO_TOKEN: ${{ secrets.KBATCH_RUBY_REPO_TOKEN }}
     steps:
@@ -34,7 +34,7 @@ jobs:
 
       - name: Check out sibling kbatch-ruby (optional)
         if: env.RUBY_REPO_TOKEN != ''
-        run: git clone --depth 1 "https://x-access-token:${RUBY_REPO_TOKEN}@github.com/y-shashank/kbatch-ruby.git" ../kbatch-ruby
+        run: git clone --depth 1 "https://x-access-token:${RUBY_REPO_TOKEN}@github.com/iamshashank/kbatch-ruby.git" ../kbatch-ruby
 
       - name: Set up Ruby for cross-runtime tests (optional)
         if: env.RUBY_REPO_TOKEN != ''

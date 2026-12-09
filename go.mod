@@ -1,4 +1,4 @@
-module github.com/y-shashank/kbatch-go
+module github.com/iamshashank/kbatch-go
 
 go 1.25.0
 

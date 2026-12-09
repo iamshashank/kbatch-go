@@ -12,7 +12,7 @@ import (
 
 	"github.com/cespare/xxhash/v2"
 	"github.com/redis/go-redis/v9"
-	"github.com/y-shashank/kbatch-go/scripts"
+	"github.com/iamshashank/kbatch-go/scripts"
 )
 
 const uniqSaltV1 = "\x00uniq_salt_v1"

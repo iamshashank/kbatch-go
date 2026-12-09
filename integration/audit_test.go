@@ -14,9 +14,9 @@ import (
 
 	"github.com/redis/go-redis/v9"
 	"github.com/twmb/franz-go/pkg/kadm"
-	"github.com/y-shashank/kbatch-go/client"
-	"github.com/y-shashank/kbatch-go/control"
-	"github.com/y-shashank/kbatch-go/protocol"
+	"github.com/iamshashank/kbatch-go/client"
+	"github.com/iamshashank/kbatch-go/control"
+	"github.com/iamshashank/kbatch-go/protocol"
 )
 
 const (

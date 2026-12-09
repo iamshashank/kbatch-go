@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y-shashank/kbatch-go/client"
+	"github.com/iamshashank/kbatch-go/client"
 )
 
 func (e *Env) startWeb(rb *rubyRuntime) webClient {

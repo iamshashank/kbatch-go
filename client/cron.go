@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/y-shashank/kbatch-go/protocol"
-	"github.com/y-shashank/kbatch-go/store"
+	"github.com/iamshashank/kbatch-go/protocol"
+	"github.com/iamshashank/kbatch-go/store"
 )
 
 // CronEntry is a cron definition plus its runtime state (next/last fire time, last job id/error).

@@ -15,8 +15,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/y-shashank/kbatch-go"
-	"github.com/y-shashank/kbatch-go/worker"
+	"github.com/iamshashank/kbatch-go"
+	"github.com/iamshashank/kbatch-go/worker"
 )
 
 type ExportArgs struct {
