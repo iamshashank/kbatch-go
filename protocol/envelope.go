@@ -92,6 +92,7 @@ type QueueConfig struct {
 // CallbackSpec defines a job-based batch callback (cross-runtime safe).
 type CallbackSpec struct {
 	JobType  string                 `json:"job_type"`
+	Queue    string                 `json:"queue,omitempty"`
 	TenantID string                 `json:"tenant_id,omitempty"`
 	Args     map[string]interface{} `json:"args,omitempty"`
 }

@@ -284,6 +284,8 @@ func batchWorkflow(ctx context.Context, cl *kbatch.Client) error {
 
 Callbacks are ordinary job types in either language: `OnSuccess` fires when every job succeeded, `OnComplete` when every job reached a terminal state, `OnDeath` once, as soon as the first job is dead-lettered. Each callback receives `batch_id` and `event` merged into its `Args`. A batch must be sealed after the last push.
 
+**Callback Queue / Dedicated Topic Routing:** Callbacks are staged to `kb:outbox:callbacks` and published to Kafka with queue precedence: `CallbackSpec.Queue` (per-batch override, like Sidekiq's `batch.callback_queue`) → the callback handler's registered `Queue` → `protocol.CallbacksQueue` (`"callbacks"` → `kbatch.jobs.<rt>.callbacks`). Using a dedicated `callbacks` queue keeps batch completion responsive even when regular job topics are backlogged.
+
 ### 4. Recurring Cron Schedules
 
 Cluster-singleton, fired by `kbatch-control` (exactly one fire per minute across all pods), for Go or Ruby handlers, and shared with the Ruby `KBatch.upsert_cron` API and web console.

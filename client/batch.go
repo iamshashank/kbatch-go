@@ -150,9 +150,11 @@ func (c *Client) buildCallbackEnvelopeJSON(bid, event string, cb *protocol.Callb
 	} else if strings.Contains(jt, "::") {
 		rt = protocol.RuntimeRuby
 	}
-	q := protocol.DefaultQueue
-	if hasSpec && spec.Queue != "" {
-		q = spec.Queue
+	q := protocol.CallbacksQueue
+	if strings.TrimSpace(cb.Queue) != "" {
+		q = protocol.SanitizeName(cb.Queue)
+	} else if hasSpec && spec.Queue != "" {
+		q = protocol.SanitizeName(spec.Queue)
 	}
 	args := map[string]interface{}{
 		"batch_id": bid,

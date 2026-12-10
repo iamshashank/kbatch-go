@@ -20,6 +20,7 @@ const (
 
 	// Default queue & priority constants.
 	DefaultQueue    = "default"
+	CallbacksQueue  = "callbacks"
 	UnroutedQueue   = "unrouted"
 	DefaultPriority = 50 // lower integer = higher priority (0 = critical, 50 = normal, 100 = low)
 
